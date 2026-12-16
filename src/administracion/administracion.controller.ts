@@ -32,6 +32,11 @@ export class AdministracionController {
     return this.administracionService.getIngresos(anio);
   }
 
+  @Get('export-db')
+  exportDatabase() {
+    return this.administracionService.exportFullDatabase();
+  }
+
   @Get()
   findAll(@Query('anio') anio: number) {
     return this.administracionService.findAll(anio);

@@ -55,9 +55,8 @@ export class AdministracionService {
         .orderBy('egreso.fecha', 'ASC')
         .getRawMany();
 
-      // Luego, procesa los detalles para agruparlos por mes y suma los montos
       const egresosPorMes = detallesEgresos.reduce((acc, egreso) => {
-        const mes = egreso.fecha.getMonth() + 1; // getMonth() devuelve un índice 0 para enero
+        const mes = egreso.fecha.getMonth() + 1;
         const clave = `${anio}-${mes.toString().padStart(2, '0')}`;
 
         if (!acc[clave]) {
@@ -81,7 +80,6 @@ export class AdministracionService {
         return acc;
       }, {});
 
-      // Convertir el objeto acumulador en un array para devolverlo
       return Object.values(egresosPorMes).sort(
         (a: any, b: any) => parseInt(a.mes) - parseInt(b.mes),
       );
@@ -144,7 +142,6 @@ export class AdministracionService {
 
   async getIngresos(anio: number) {
     try {
-      // Obtener los ingresos de cursos por mes y año
       const ingresosCursos = await this.pagoCursoRepository
         .createQueryBuilder('pagoCurso')
         .select('SUM(pagoCurso.monto)', 'monto')
@@ -154,7 +151,6 @@ export class AdministracionService {
         .orderBy('mes')
         .getRawMany();
 
-      // Obtener los ingresos de exámenes por mes y año
       const ingresosExamenes = await this.pagoExamenRepository
         .createQueryBuilder('pagoExamen')
         .select('SUM(pagoExamen.monto)', 'monto')
@@ -164,7 +160,6 @@ export class AdministracionService {
         .orderBy('mes')
         .getRawMany();
 
-      // Obtener los ingresos de certificaciones por mes y año
       const ingresosCertificaciones = await this.pagoCertificacionRepository
         .createQueryBuilder('pagoCertificacion')
         .select('SUM(pagoCertificacion.monto)', 'monto')
@@ -174,7 +169,6 @@ export class AdministracionService {
         .orderBy('mes')
         .getRawMany();
 
-      // Combinar los ingresos de cursos, exámenes y certificaciones en un solo objeto
       const ingresosPorMes = ingresosCursos.reduce((acc, ingreso) => {
         const clave = `${anio}-${ingreso.mes.toString().padStart(2, '0')}`;
         acc[clave] = {
@@ -241,7 +235,6 @@ export class AdministracionService {
       const ingresos: any = await this.getIngresos(anio);
       const egresos: any = await this.findAll(anio);
 
-      // generar utilidad por mes y año (ingresos - egresos)
       const utilidadPorMes = ingresos.map((ingreso: any) => {
         const egreso = egresos.find(
           (egreso: any) => egreso.mes === ingreso.mes,
@@ -251,15 +244,69 @@ export class AdministracionService {
           anio: ingreso.anio,
           totalIngresosDelMes: ingreso.totalIngresosDelMes,
           totalEgresosDelMes: egreso?.totalEgresosDelMes || 0,
-          utilidad: ingreso.totalIngresosDelMes - (egreso?.totalEgresosDelMes || 0),
+          utilidad:
+            ingreso.totalIngresosDelMes - (egreso?.totalEgresosDelMes || 0),
         };
       });
 
-      // ordenar por mes
       utilidadPorMes.sort((a: any, b: any) => a.mes - b.mes);
 
       return utilidadPorMes;
-      
+    } catch (error) {
+      this.handleException(error);
+    }
+  }
+
+  async exportFullDatabase() {
+    try {
+      const tables = [
+        { sheet: 'Sedes', table: 'sedes' },
+        { sheet: 'Cursos', table: 'cursos' },
+        { sheet: 'Examenes', table: 'examenes' },
+        { sheet: 'Certificaciones', table: 'certificaciones' },
+        { sheet: 'Participantes', table: 'participantes' },
+        { sheet: 'Inscripciones_Cursos', table: 'Cursoparticipante' },
+        { sheet: 'Pagos_Cursos', table: 'PagoCurso' },
+        { sheet: 'Examenes_Participantes', table: 'ExamenParticipante' },
+        { sheet: 'Pagos_Examenes', table: 'PagoExamen' },
+        { sheet: 'Certif_Participantes', table: 'CertificacionParticipante' },
+        { sheet: 'Pagos_Certificaciones', table: 'PagoCertificacion' },
+        { sheet: 'Egresos', table: 'Egresos' },
+      ];
+
+      const result: Record<string, any[]> = {};
+
+      for (const item of tables) {
+        try {
+          const rows = await this.dataSource.query(
+            `SELECT * FROM "${item.table}" ORDER BY id ASC`,
+          );
+          if (rows.length > 0) {
+            result[item.sheet] = rows;
+          } else {
+            const cols = await this.dataSource.query(
+              `SELECT column_name, data_type, is_nullable FROM information_schema.columns WHERE table_name = $1 ORDER BY ordinal_position`,
+              [item.table],
+            );
+            const emptyTemplate: Record<string, string> = {};
+            cols.forEach(
+              (c: {
+                column_name: string;
+                data_type: string;
+                is_nullable: string;
+              }) => {
+                emptyTemplate[c.column_name] =
+                  `[${c.data_type}${c.is_nullable === 'NO' ? ' - OBLIGATORIO' : ' - opcional'}]`;
+              },
+            );
+            result[item.sheet] = [emptyTemplate];
+          }
+        } catch {
+          result[item.sheet] = [];
+        }
+      }
+
+      return result;
     } catch (error) {
       this.handleException(error);
     }
